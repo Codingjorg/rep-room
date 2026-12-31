@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' wss:; media-src 'self' blob: mediastream:; img-src 'self' data:; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Rep Room</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 11v10M8 8v16M24 8v16M28 11v10M8 16h16' stroke='%23e8502a' stroke-width='3.5' stroke-linecap='round'/></svg>">
+<link rel="stylesheet" href="style.css">
+<main id="door">
+  <h1>Rep Room</h1>
+  <p class="lead">Work out on camera with everyone else in the room. Every squat, push-up, sit-up, kick and punch is one action. Most actions leads.</p>
+  <form id="join">
+    <label for="name">Your name in the room</label>
+    <input id="name" maxlength="20" autocomplete="off" required placeholder="For example Kim">
+    <button id="go">Turn on camera and join</button>
+    <p id="problem" role="alert"></p>
+  </form>
+  <ul class="facts">
+    <li id="who"></li>
+    <li>No sound is sent and nothing is recorded here. Others could still record their own screen.</li>
+    <li>Video goes straight between browsers, so the others’ computers can see your IP address.</li>
+    <li>Your movements are tracked on your own computer. Stand so your whole body is in view.</li>
+  </ul>
+  <p class="rooms"><a id="private" href="#">Make a private room</a><a id="public" href="#" hidden>Go to the open room</a></p>
+</main>
+<div id="room" hidden>
+  <div id="grid"></div>
+  <footer>
+    <span id="status" role="status"></span>
+    <span class="tools"><button id="invite">Copy invite link</button><button id="zero">Reset my count</button><button id="leave">Leave</button></span>
+  </footer>
+</div>
+<script type="module" src="app.js"></script>
+</html>

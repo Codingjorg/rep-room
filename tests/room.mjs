@@ -1,0 +1,18 @@
+// N hidden Chromes with exercise films as cameras join one private room. node tests/room.mjs [seconds] [url] [film,film,...]
+import { createRequire } from "node:module"; import http from "node:http"; import fs from "node:fs"; import path from "node:path"; import os from "node:os";
+const H = path.dirname(new URL(import.meta.url).pathname), puppeteer = createRequire(H + "/../build/")("puppeteer-core"), S = process.env.OUT ?? os.tmpdir();
+const secs = +(process.argv[2] ?? 25), films = (process.argv[4] ?? "squats,kicks,punches").split(","), T = { html: "text/html", js: "text/javascript", mjs: "text/javascript", css: "text/css", wasm: "application/wasm" };
+const srv = http.createServer((q, r) => { const f = path.join(H, "../docs", decodeURIComponent(new URL(q.url, "http://x").pathname).replace(/^\/rep\//, "/").replace(/\/$/, "/index.html")); fs.readFile(f, (e, b) => { r.writeHead(e ? 404 : 200, { "content-type": T[f.split(".").pop()] ?? "application/octet-stream" }); r.end(e ? "" : b); }); }).listen(0, "127.0.0.1"); await new Promise(r => srv.once("listening", r));
+const base = process.argv[3] && process.argv[3] !== "-" ? process.argv[3] : `http://127.0.0.1:${srv.address().port}/rep/`, room = "#room=" + [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, "0")).join("");
+const all = await Promise.all(films.map(async (f, i) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rep-")), b = await puppeteer.launch({ executablePath: "/usr/bin/google-chrome", headless: true, userDataDir: dir, defaultViewport: { width: 1280, height: 720 }, args: ["--mute-audio", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-video-capture=${H}/clips/${f}.mjpeg`, ...(process.env.CHROME ?? "").split(" ").filter(Boolean)] });
+  const p = (await b.pages())[0], log = []; p.on("console", m => log.push(m.type() + ": " + m.text().slice(0, 250))); p.on("pageerror", e => log.push("PAGE ERROR " + e.message)); p.on("requestfailed", r => log.push("failed " + r.url().slice(0, 100)));
+  await p.goto(base + (process.env.QUERY ?? "") + room); await p.type("#name", f + i); await p.click("#go"); return { b, p, log, dir, f };
+}));
+await new Promise(r => setTimeout(r, secs * 1000));
+for (const [i, { p, log, f }] of all.entries()) {
+  console.log(`\n== ${f}${i}`, JSON.stringify(await p.evaluate(() => ({ status: document.querySelector("#status").textContent, me: window.me && { counts: me.counts, fps: Math.round(me.fps), model: me.model, chip: me.chip, note: me.note }, tried: window.tracker, tiles: [...document.querySelectorAll(".tile")].map(t => ({ name: t.querySelector(".name").textContent, total: t.querySelector(".total").textContent, parts: [...t.querySelectorAll(".parts b")].map(x => x.textContent).join(" "), size: Math.round(t.getBoundingClientRect().width) + "x" + Math.round(t.getBoundingClientRect().height), video: t.querySelector("video").videoWidth + "x" + t.querySelector("video").videoHeight + " t" + t.querySelector("video").currentTime.toFixed(0) })) })), null, 1).replace(/\n\s{4,}/g, " "));
+  console.log(log.filter(l => !/^(info|debug)/.test(l)).slice(0, 8).join("\n")); await p.screenshot({ path: `${S}/room${i}.png` });
+}
+if (process.env.LEAVE) { await all[0].p.click("#leave"); await new Promise(r => setTimeout(r, 3000)); console.log("\nafter one left:", await all[1].p.$$eval(".tile .name", x => x.map(e => e.textContent)), "door shown:", await all[0].p.$eval("#door", e => !e.hidden)); }
+for (const { b, dir } of all) { await b.close(); fs.rmSync(dir, { recursive: true, force: true }); } srv.close();

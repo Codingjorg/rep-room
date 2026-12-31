@@ -1,0 +1,133 @@
+import { joinRoom } from "./vendor/trystero.js";
+import { EXERCISES } from "./motion.js";
+
+const $ = id => document.getElementById(id), LABELS = { "Squat": "Squats", "Push-up": "Push-ups", "Sit-up": "Sit-ups", "Kick": "Kicks", "Punch": "Punches" };
+const BONES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[27,31],[28,32]];
+const MOST = 12, UPLOAD = 3_000_000;                                  // people in one room; bits a second for all outgoing videos together
+const query = new URLSearchParams(location.search);
+const secret = () => (location.hash.match(/^#room=([a-z0-9]{8,40})$/) ?? [])[1] ?? "";
+const kept = () => { try { const a = JSON.parse(sessionStorage.getItem("counts")); return Array.isArray(a) && a.length === 5 && a.every(Number.isInteger) ? a : [0, 0, 0, 0, 0]; } catch { return [0, 0, 0, 0, 0]; } };   // survives a page reload
+const keep = a => { try { sessionStorage.setItem("counts", JSON.stringify(a)); } catch {} };
+const people = new Map();                                             // "me" or the other browser's id -> person
+let room, send, camera, worker, zero = kept().map(n => -n), raw = [0, 0, 0, 0, 0], mine = { name: "", counts: kept(), now: null, maybe: null, fps: 0 }, sentAt = 0, sentAs = "", waiting = 0;
+const sum = a => a.reduce((x, y) => x + y, 0), make = (tag, cls, parent) => { const e = document.createElement(tag); if (cls) e.className = cls; parent?.append(e); return e; };
+
+function door() {
+  const p = secret(); $("who").textContent = p ? "This is a private room: only people with the link can join and see your camera." : "This is the open room: anyone who opens this page can join and see your camera.";
+  $("private").hidden = !!p; $("public").hidden = !p;
+}
+door(); addEventListener("hashchange", () => room ? location.reload() : door());
+try { $("name").value = localStorage.getItem("name") ?? ""; } catch {}
+$("private").onclick = e => { e.preventDefault(); location.hash = "room=" + [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(36).padStart(2, "0")).join(""); };
+
+function add(id, name) {
+  const p = { id, counts: [0, 0, 0, 0, 0], total: 0 }, tile = p.tile = make("section", id === "me" ? "tile me" : "tile", $("grid"));
+  p.video = make("video", "", tile); Object.assign(p.video, { muted: true, autoplay: true, playsInline: true });
+  if (id === "me") p.canvas = make("canvas", "", tile);
+  const words = make("div", "words", tile), left = make("div", "", words);
+  p.nameEl = make("div", "name", left); p.doing = make("div", "doing", left);
+  const total = make("div", "total", words); p.totalEl = make("b", "", total); p.rank = make("small", "", total);
+  const parts = make("div", "parts", words);
+  p.parts = EXERCISES.map(x => { const s = make("span", "", parts), b = make("b", "", s); s.append(" " + LABELS[x]); return { s, b }; }); p.speed = make("span", "speed", parts);
+  people.set(id, p); update(p, { name, counts: p.counts, now: null, maybe: null, fps: 0 }); layout(); return p;
+}
+function drop(id) { people.get(id)?.tile.remove(); people.delete(id); layout(); ranks(); }
+
+function update(p, s) {
+  const total = sum(s.counts);
+  if (total > p.total) { p.totalEl.classList.remove("hit"); void p.totalEl.offsetWidth; p.totalEl.classList.add("hit"); }
+  p.total = total; p.counts = s.counts; p.nameEl.textContent = p.id === "me" ? s.name + " (you)" : s.name; p.totalEl.textContent = total;
+  p.doing.textContent = s.note || (s.now ? LABELS[s.now] : s.maybe ? LABELS[s.maybe] + "? Finish the rep" : ""); p.doing.className = "doing" + (s.now ? " on" : s.maybe ? " half" : "");
+  p.parts.forEach(({ s: el, b }, i) => { b.textContent = s.counts[i]; el.classList.toggle("on", s.now === EXERCISES[i]); });
+  p.speed.textContent = s.fps ? `${Math.round(s.fps)} pictures/s` : ""; ranks();
+}
+function ranks() {
+  const all = [...people.values()], top = Math.max(0, ...all.map(p => p.total));
+  for (const p of all) {
+    const place = 1 + all.filter(q => q.total > p.total).length, tied = all.filter(q => q.total === p.total).length > 1;
+    p.rank.textContent = " actions" + (all.length > 1 && top ? `, ${tied ? "tied " : ""}no. ${place}` : ""); p.tile.classList.toggle("first", all.length > 1 && top > 0 && p.total === top);
+  }
+}
+
+// everybody gets the same size: the column count that gives the largest 16:9 tiles
+function layout() {
+  const g = $("grid"), n = people.size || 1, W = g.clientWidth, H = g.clientHeight, gap = 4; let best = { w: 0 };
+  for (let c = 1; c <= n; c++) { const r = Math.ceil(n / c), w = Math.floor(Math.min((W - gap * (c - 1)) / c, (H - gap * (r - 1)) / r * 16 / 9)); if (w > best.w) best = { w, c }; }
+  g.style.gridTemplateColumns = `repeat(${best.c ?? 1}, ${Math.max(1, best.w)}px)`; g.style.gridAutoRows = `${Math.floor(best.w * 9 / 16)}px`;
+  status();
+}
+new ResizeObserver(layout).observe($("grid"));
+function status(text) {
+  const others = people.size - 1; $("status").textContent = text ?? (others > 0 ? `${people.size} people in the ${secret() ? "private" : "open"} room` : `Only you in the ${secret() ? "private" : "open"} room. Others appear here when they join.`);
+}
+
+function skeleton(joints, s) {
+  const c = people.get("me").canvas, v = people.get("me").video, w = v.videoWidth || 640, h = v.videoHeight || 360; if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  const x = c.getContext("2d"); x.clearRect(0, 0, w, h); if (!joints) return;
+  x.strokeStyle = x.fillStyle = s.now ? "#6fdc7a" : s.maybe ? "#ffd23f" : "#f3f1ec"; x.lineWidth = h / 110; x.lineCap = "round"; x.globalAlpha = .85;
+  for (const [a, b] of BONES) if (Math.min(joints[a][2], joints[b][2]) > .5) { x.beginPath(); x.moveTo(joints[a][0] * w, joints[a][1] * h); x.lineTo(joints[b][0] * w, joints[b][1] * h); x.stroke(); }
+}
+
+function share(force) {                                              // at once when something changed, otherwise every 3 seconds
+  if (!send) return; const s = { name: mine.name, counts: mine.counts, now: mine.now, maybe: mine.maybe, fps: Math.round(mine.fps) }, as = JSON.stringify([s.name, s.counts, s.now, s.maybe]), t = performance.now();
+  if (force || as !== sentAs || t - sentAt > 3000) { sentAs = as; sentAt = t; send(s).catch(() => {}); }
+}
+function clean(d) {                                                  // never trust what another browser sends
+  if (!d || typeof d !== "object" || !Array.isArray(d.counts)) return null;
+  const known = x => EXERCISES.includes(x) ? x : null, number = (x, top) => Number.isFinite(x) ? Math.min(top, Math.max(0, Math.floor(x))) : 0;
+  return { name: String(d.name ?? "").replace(/[\p{C}]/gu, "").trim().slice(0, 20) || "No name", counts: EXERCISES.map((_, i) => number(d.counts[i], 99999)), now: known(d.now), maybe: known(d.maybe), fps: number(d.fps, 240) };
+}
+async function budget() {                                            // the upload is shared between all receivers
+  const others = Object.values(room?.getPeers() ?? {}), rate = Math.max(120_000, Math.min(900_000, UPLOAD / Math.max(1, others.length)));
+  for (const { connection } of others) for (const s of connection?.getSenders() ?? []) if (s.track?.kind === "video") {
+    const p = s.getParameters(); if (!p.encodings?.length || p.encodings[0].maxBitrate === rate) continue;
+    p.encodings[0].maxBitrate = rate; p.encodings[0].scaleResolutionDownBy = others.length > 6 ? 2 : 1; p.degradationPreference = "maintain-framerate"; try { await s.setParameters(p); } catch {}
+  }
+}
+
+function track() {
+  const [t] = camera.getVideoTracks(), pictures = new MediaStreamTrackProcessor({ track: t.clone(), maxBufferSize: 1 }).readable;
+  worker = new Worker("tracker.js", { type: "module" });
+  const failed = why => { mine.note = "Tracking does not work here"; update(people.get("me"), mine); status("The movement tracker could not start: " + why); };
+  worker.onerror = e => failed(e.message || "unknown reason");
+  worker.onmessage = ({ data: d }) => {
+    if (d.tried) { window.tracker = d.tried; console.info("tracker speeds", d.tried); return; }
+    if (d.busy) { mine.note = d.busy; return update(people.get("me"), mine); }
+    if (d.error) return failed(d.error);
+    if (d.ended) { mine.note = "The camera stopped"; return update(people.get("me"), mine); }
+    raw = d.counts; Object.assign(mine, { counts: raw.map((n, i) => n - zero[i]), now: d.now, maybe: d.maybe, fps: d.fps, model: d.model, chip: d.chip, note: d.now || d.maybe ? "" : !d.joints ? "Nobody in view" : !d.whole ? "Whole body not in view" : "" });
+    window.me = mine; const p = people.get("me"); if (performance.now() - waiting > 90 || sum(mine.counts) !== p.total) { if (sum(mine.counts) !== p.total) keep(mine.counts); waiting = performance.now(); update(p, mine); }
+    skeleton(d.joints, d); share();
+  };
+  const only = query.get("tracker")?.match(/^(full|lite)-(GPU|CPU)$/)?.slice(1);     // for testing: ?tracker=lite-CPU
+  worker.postMessage({ pictures, only }, [pictures]);
+}
+
+function connect() {
+  room = joinRoom({ appId: "rep-room/" + location.host + location.pathname.replace(/index\.html$/, ""), identity: "none", maxUsers: MOST, ...(secret() && { password: secret() }) }, secret() ? "private" : "open");
+  const state = room.makeAction("state"); send = state.send;
+  state.onMessage((d, { peerId }) => { const s = clean(d); if (s) update(people.get(peerId) ?? add(peerId, s.name), s); });
+  room.onPeerJoin(({ peerId }) => { if (!people.has(peerId)) add(peerId, "Connecting"); room.addStream(camera, { target: peerId }).then(budget).catch(() => {}); share(true); });
+  room.onPeerStream((stream, { peerId }) => { const p = people.get(peerId) ?? add(peerId, "Connecting"); p.video.srcObject = stream; p.video.play().catch(() => {}); setTimeout(budget, 1500); });
+  room.onPeerLeave(({ peerId }) => { drop(peerId); budget(); });
+  room.onError(e => {
+    if (e.code === "room-full" && people.size < 2) status(`The room is full (${MOST} people).`);
+    else if (e.code === "peer-connect-failed") status("Someone could not be connected: one of the two networks blocks direct video.");
+  });
+}
+
+$("join").onsubmit = async e => {
+  e.preventDefault(); const say = t => { $("problem").textContent = t; };
+  mine.name = $("name").value.trim().slice(0, 20); if (!mine.name) return say("Write a name first.");
+  if (!("MediaStreamTrackProcessor" in window) || !navigator.mediaDevices) return say("This needs Chrome, Edge or another Chromium browser on a PC.");
+  $("go").disabled = true; say("");
+  try { camera = await navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 30 } } }); }
+  catch (x) { $("go").disabled = false; return say({ NotAllowedError: "The camera is blocked. Allow it with the camera icon in the address bar, then try again.", NotFoundError: "No camera was found. Plug one in and try again.", NotReadableError: "Another program is using the camera. Close it and try again." }[x.name] ?? "The camera did not start: " + x.message); }
+  try { localStorage.setItem("name", mine.name); } catch {}
+  $("door").hidden = true; $("room").hidden = false; const p = add("me", mine.name); update(p, mine); p.video.srcObject = camera; p.video.play().catch(() => {});
+  track(); connect(); navigator.wakeLock?.request("screen").catch(() => {});
+};
+$("zero").onclick = () => { zero = [...raw]; mine.counts = [0, 0, 0, 0, 0]; keep(mine.counts); update(people.get("me"), mine); share(true); };
+$("leave").onclick = async () => { keep([0, 0, 0, 0, 0]); camera.getTracks().forEach(t => t.stop()); worker?.terminate(); await Promise.race([room?.leave(), new Promise(r => setTimeout(r, 800))]); location.reload(); };
+$("invite").onclick = async () => { try { await navigator.clipboard.writeText(location.href); $("invite").textContent = "Link copied"; } catch { $("invite").textContent = "Copy the address bar"; } setTimeout(() => { $("invite").textContent = "Copy invite link"; }, 2000); };
+addEventListener("pagehide", () => { room?.leave(); });
