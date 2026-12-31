@@ -1,7 +1,7 @@
-// The movement rules: judges squats, push-ups, sit-ups, kicks and punches from how the joints MOVE over time.
-// Same rules as motion.py of the PC version; tests/check.mjs compares the two on stored recordings.
-export const EXERCISES = ["Squat", "Push-up", "Sit-up", "Kick", "Punch"];
-const [SQUAT, PUSHUP, SITUP, KICK, PUNCH] = EXERCISES;
+// The movement rules: judges squats, kicks, punches, hooks, uppercuts and backwards rolls from how the joints MOVE over time.
+// Squat and Kick are the same rules as motion.py of the PC version; tests/check.mjs compares them on stored recordings.
+export const EXERCISES = ["Squat", "Kick", "Punch", "Hook", "Uppercut", "Backwards roll"];
+const [SQUAT, KICK, PUNCH, HOOK, UPPERCUT, ROLL] = EXERCISES;
 const VISIBLE = .5, SMOOTH = .09, SMOOTH_FAST = .03, STILL_AFTER = 1.6, MOVE_DEG = 9, MOVE_WINDOW = .7, MAX_REP = 12, MIN_REP = .35, PLANTED = .45, LOST_RESET = .7, NEVER = -1e9;
 const SIDES = ["left", "right"], { min, max, abs, hypot, sqrt } = Math, DEG = 180 / Math.PI;
 const LIMBS = [[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,25],[25,27],[24,26],[26,28]];
@@ -23,13 +23,18 @@ export function features(w, p) {
   const knee = two.map(i => angle(w[23+i], w[25+i], w[27+i])), hip = two.map(i => angle(w[11+i], w[23+i], w[25+i])), elbow = two.map(i => angle(w[11+i], w[13+i], w[15+i]));
   const legs = two.map(i => length(23+i, 25+i) + length(25+i, 27+i) + 1e-6), arms = two.map(i => length(11+i, 13+i) + length(13+i, 15+i) + 1e-6);
   const f = {}, size = (legs[0] + legs[1]) / 2, spine = [0, 1, 2].map(k => (w[11][k] + w[12][k] - w[23][k] - w[24][k]) / 2);
+  const across = [0, 1, 2].map(k => w[12][k] - w[11][k]);
   SIDES.forEach((s, i) => {
     const o = 1 - i;
     f["kick_up_" + s] = down(27+i, 27+o) / size; f["kick_long_" + s] = length(27+i, 23+i) / legs[i]; f["kick_stand_" + s] = down(23+o, 27+o) / size;
     f["kick_thigh_" + s] = down(23+i, 25+i) / size; f["kick_see_" + s] = min(...leg);
     f["punch_long_" + s] = length(15+i, 11+i) / arms[i]; f["punch_drop_" + s] = down(11+i, 15+i) / arms[i]; f["punch_see_" + s] = arm[i];
+    f["punch_x_" + s] = (w[15+i][0] - w[11+i][0]) / arms[i]; f["punch_z_" + s] = (w[15+i][2] - w[11+i][2]) / arms[i];      // where the hand is, seen from the shoulder
+    f["punch_elbow_" + s] = elbow[i]; f["punch_raise_" + s] = down(11+i, 13+i) / (length(11+i, 13+i) + 1e-6); f["punch_fore_" + s] = down(13+i, 15+i) / (length(13+i, 15+i) + 1e-6);
   });
+  const chest = [0, 1, 2].map(k => spine[(k+1)%3] * across[(k+2)%3] - spine[(k+2)%3] * across[(k+1)%3]);
   return Object.assign(f, {
+    roll_chest: -chest[1] / (hypot(...chest) + 1e-9), roll_feet: (down(27, 11) + down(28, 12)) / 2 / size,       // 1 = chest to the ceiling, -1 = to the floor; feet above the shoulders
     knee: both(knee, leg), hip: both(hip, leg), elbow: both(elbow, arm), tilt: Math.atan2(hypot(spine[0], spine[2]), -spine[1]) * DEG,
     hip_height: both(two.map(i => down(23+i, 27+i) / legs[i]), leg), knee_below: both(two.map(i => down(23+i, 25+i) / legs[i]), leg), press: both(two.map(i => down(11+i, 15+i) / arms[i]), arm),
     legs_differ: min(...leg) > VISIBLE ? max(abs(knee[0]-knee[1]), abs(hip[0]-hip[1])) : 0,
@@ -56,7 +61,7 @@ class Cycle {
     this.outside = null;
     const up = this.isUp(f), down = this.isDown(f); let done = false;
     if (up) {
-      if (this.phase === "down") this.pending = this.name !== SITUP || t - this.sank >= .25;
+      if (this.phase === "down") this.pending = true;
       if (this.pending && this.shift(f) <= this.place && this.goodRep(t, f)) { done = true; this.pending = false; this.half = this.rep = t; this.reps++; }
       if (this.phase !== "up") { this.phase = "up"; this.top = { ...f }; } else if (this.higher(f, this.top)) this.top = { ...f };
       this.left = t;
@@ -87,27 +92,6 @@ class Squat extends Cycle {
   goodRep(t) { return this.timed(t) && this.top.hip_height - this.low.hip_height > .13; }
 }
 
-class Pushup extends Cycle {
-  planted = "hands";
-  constructor() { super(PUSHUP, "elbow"); }
-  allowed(f) { return f.see_arms > VISIBLE && f.see_body > VISIBLE && 55 < f.tilt && f.tilt < 150 && f.press > .05; }
-  isUp(f) { return f.elbow > 127 && f.press > .5; }
-  isDown(f) { return f.elbow < 113; }
-  lower(f, low) { return f.press < low.press; }
-  goodRep(t, f) { return this.timed(t) && this.top.press - this.low.press > .15 && abs(f.tilt - this.low.tilt) < 35; }
-}
-
-class Situp extends Cycle {
-  planted = "seat"; place = .63;
-  constructor() { super(SITUP, "tilt"); }
-  allowed(f) { return f.see_legs > VISIBLE && f.see_body > VISIBLE && f.hip_height < .5 && f.knee_below < .17 && f.tilt < 125; }
-  isUp(f) { return this.phase === "down" ? f.tilt < 57 && this.low.tilt - f.tilt > 13 : f.tilt < 50 || (this.phase === "up" && f.tilt - this.top.tilt <= 13); }
-  isDown(f) { return f.tilt >= 50; }
-  lower(f, low) { return f.tilt > low.tilt; }
-  higher(f, top) { return f.tilt < top.tilt; }
-  goodRep(t, f) { return this.low.hip - f.hip > 15 && abs(this.low.hip_height - f.hip_height) < .35; }
-}
-
 // Standing on one leg: the other foot shoots up, the leg stretches out and the foot comes down again.
 class Kick extends Cycle {
   constructor() { super(KICK, "kick_up_left"); }
@@ -130,38 +114,83 @@ class Kick extends Cycle {
   }
 }
 
-// Upright body, feet on the floor: one arm shoots out at about shoulder height and comes back, not both together.
-class Punch extends Cycle {
-  constructor() { super(PUNCH, "punch_long_left"); }
-  reset() { super.reset(); this.arm = Object.fromEntries(SIDES.map(s => [s, { path: [], hit: null, far: 0, other: 0, last: NEVER }])); this.lowAt = NEVER; this.feet = []; }
-  step(t, f) {
-    let done = false;
+// Upright body: one arm strikes. One strike gives one count, as a straight punch, a hook (elbow up, the hand swings inwards)
+// or an uppercut (the hand dips and drives up with a bent arm).
+class Strikes extends Cycle {
+  constructor() { super(PUNCH, "punch_long_left"); this.hook = new Tally(HOOK); this.upper = new Tally(UPPERCUT); }
+  reset() { super.reset(); this.arm = Object.fromEntries(SIDES.map(s => [s, { path: [], hit: null, far: 0, other: 0, last: NEVER, rise: null, sweep: 0, open: true }])); this.lowAt = NEVER; this.feet = []; this.hook?.reset(); this.upper?.reset(); }
+  score(c, a, t) { c.reps++; c.half = c.rep = c.moved = t; a.hit = a.rise = null; a.last = t; a.path = []; a.sweep = 0; a.open = false; return c.name; }
+  // Hook or straight? In a hook the elbow comes up while the arm is still bent, and the hand swings inwards.
+  // Fitted on 5 clips of hooks and 4 of straight punches; about 8 of 10 strikes right on clips it was not fitted on.
+  curved(a, t) {
+    const w = a.path.filter(q => q.t >= t - .6); let s = 0, sweep = a.sweep; for (let i = w.length - 1; i > 0; i--) { s += w[i].turn; sweep = max(sweep, s); }
+    return min(...w.map(q => q.raise + max(0, q.elbow - 110) / 40)) < .335 * min(sweep, 120) / 50 - .015;
+  }
+  step(t, f, kicked) {
+    const done = [];
     this.feet.push([t, f.kick_up_left]); while (t - this.feet[0][0] > .7) this.feet.shift();
-    const lifts = this.feet.map(a => a[1]);
+    const lifts = this.feet.map(a => a[1]), planted = max(...lifts) - min(...lifts) < .25 && t - kicked > .8;
     if (f.see_legs > VISIBLE && f.hip_height < .77) this.lowAt = t;
-    const standing = f.see_legs < VISIBLE ? f.tilt < 32 : t - this.lowAt > 2 && max(...lifts) - min(...lifts) < .25 && f.hip_height > .78 && f.knee > 125;
-    for (const [s, o] of [["left", "right"], ["right", "left"]]) {
-      const a = this.arm[s], long = f["punch_long_" + s], other = f["punch_long_" + o], drop = abs(f["punch_drop_" + s]);
-      if (f["punch_see_" + s] < .4 || f.see_body < VISIBLE || f.tilt > 60) { a.path = []; a.hit = null; continue; }
-      a.path.push([t, long]); while (t - a.path[0][0] > .72) a.path.shift();
+    const legs = f.see_legs > VISIBLE, standing = !legs ? f.tilt < 32 : t - this.lowAt > 2 && planted && f.hip_height > .78 && f.knee > 125;
+    const boxing = !legs ? f.tilt < 32 : planted && f.hip_height > .62 && f.tilt < 50;                    // hooks and uppercuts may dip in the knees
+    for (const [s, o, inward] of [["left", "right", 1], ["right", "left", -1]]) {
+      const a = this.arm[s], long = f["punch_long_" + s], other = f["punch_long_" + o], drop = f["punch_drop_" + s], elbow = f["punch_elbow_" + s];
+      if (f["punch_see_" + s] < .4 || f.see_body < VISIBLE || f.tilt > 60) { a.path = []; a.hit = a.rise = null; continue; }
+      const now = { t, long, drop, other: f["punch_drop_" + o], x: f["punch_x_" + s], z: f["punch_z_" + s], raise: f["punch_raise_" + s], elbow }, before = a.path.at(-1);
+      let turn = 0; if (before && hypot(now.x, now.z) > .35 && hypot(before.x, before.z) > .35) { turn = Math.atan2(now.x, now.z) - Math.atan2(before.x, before.z); turn = inward * Math.atan2(Math.sin(turn), Math.cos(turn)) * DEG; }
+      now.turn = turn; a.path.push(now); while (t - a.path[0].t > .72) a.path.shift();
+      if (now.raise > .5) a.open = true;                                                                  // the elbow was down again since the last hook
+      const P = a.path; let sweep = 0, best = 0, from = P.length - 1;                                     // the largest inward swing that ends now
+      for (let i = P.length - 1; i > 0; i--) { sweep += P[i].turn; if (sweep > best) { best = sweep; from = i - 1; } }
+      const began = P[from], went = hypot(now.x - began.x, now.z - began.z, now.drop - began.drop), ready = t - a.last > .3;
+      const swung = best > HOOKS.SWEEP && went > HOOKS.WENT && now.raise < HOOKS.RAISE && elbow > 70 && elbow < 150 && abs(drop) < .42 && abs(f["punch_fore_" + s]) < HOOKS.FORE;
       if (a.hit === null) {
-        if (long > .845 && long - min(...a.path.map(q => q[1])) > .112 && drop < .42 && other < long - .03 && t - a.last > .15) { a.hit = t; a.far = long; a.other = 0; this.half = this.moved = t; }
+        // uppercut: from the lowest point of the last half second up to the shoulder or higher, only this arm
+        if (a.rise === null && ready && boxing) {
+          let low = P[0]; for (const q of P) if (t - q.t <= UPPER.TIME && (t - low.t > UPPER.TIME || q.drop >= low.drop)) low = q;
+          const up = low.drop - drop, also = low.other - now.other;
+          if (up > UPPER.UP && low.drop > UPPER.LOW && drop < UPPER.TOP && also < UPPER.ALSO * up && f["punch_fore_" + s] < UPPER.FORE && (elbow < UPPER.ELBOW || drop < -.5) && now.raise < UPPER.RAISE && low.elbow < 158) { a.rise = t; this.upper.half = this.upper.moved = t; }
+        }
+        if (a.rise !== null && !boxing) a.rise = null;
+        if (a.rise !== null && t - a.rise > .35) { done.push(this.score(this.upper, a, t)); continue; }
+        const reached = long > .845 && long - min(...P.map(q => q.long)) > .112 && abs(drop) < .42 && other < long - .03 && t - a.last > .15;
+        if (reached || swung && boxing && ready && a.open) { Object.assign(a, { hit: t, far: long, other: 0, pair: f["punch_raise_" + o], sweep: best, reached }); this.half = this.moved = t; }
       } else {
-        a.far = max(a.far, long); a.other = max(a.other, other);
-        if (t - a.hit > 1.8) { a.hit = null; a.path = []; }
-        else if (long < a.far - .08) {
-          if (standing && a.other < min(.89, a.far - .02) && drop < .42) { this.reps++; done = true; this.half = this.rep = this.moved = t; }
-          a.hit = null; a.last = t; a.path = [];
+        a.far = max(a.far, long); a.other = max(a.other, other); a.pair = min(a.pair, f["punch_raise_" + o]); a.sweep = max(a.sweep, best); a.reached ||= long > .845 && other < long - .03;
+        if (t - a.hit > 1.8) { a.hit = a.rise = null; a.path = []; }
+        else if (long < a.far - .08 || !a.reached && t - a.hit > .25) {                                    // the strike is over: judge it once
+          const hook = this.curved(a, t);
+          if (hook ? boxing && a.open && a.pair > .2 : a.reached && standing && a.other < min(.89, a.far - .02) && abs(drop) < .42) done.push(this.score(hook ? this.hook : this, a, t));
+          else { a.hit = a.rise = null; a.last = t; a.path = []; a.sweep = 0; }
         }
       }
     }
     return done;
   }
 }
+const HOOKS = { SWEEP: 40, WENT: .45, RAISE: .4, FORE: .7 }, UPPER = { TIME: .45, UP: .45, LOW: .3, TOP: .2, ALSO: .6, FORE: -.4, ELBOW: 125, RAISE: .85 };
+class Tally extends Cycle { constructor(name) { super(name, "punch_long_left"); } }
+
+// Down on the back with the feet over the head, hips over the shoulders, chest to the floor, up again. A forward roll has the opposite order.
+class Roll extends Cycle {
+  constructor() { super(ROLL, "tilt"); this.clear(); }
+  clear() { this.back = this.over = this.front = NEVER; }
+  reset() { super.reset(); }                                                                              // the tracker often loses a rolling body for a moment: keep the stage
+  going(t) { return t - max(this.back, this.over) < 2; }
+  step(t, f) {
+    const chest = f.roll_chest, feet = f.roll_feet;
+    if (chest > .6 && feet > .15 && f.tilt > 50) { if (this.front > this.back) this.clear(); if (t - this.back > 1) this.first = t; this.back = t; this.half = this.moved = t; }
+    if (t - this.back < 3 && f.tilt > 115 && chest < .5) this.over = t;
+    if (this.over >= this.back && t - this.over < 1.5 && chest < -.35 && feet < .3) { this.front = t; this.half = this.moved = t; }
+    if (this.front > this.over - .5 && t - this.front < 3 && this.over > this.back && t - this.back < 6 && f.tilt < 75 && feet < -.4) { this.clear(); this.reps++; this.half = this.rep = this.moved = t; return true; }
+    return false;
+  }
+}
 
 // Feed it one body per picture; it tells what is being done right now and counts the reps.
 export class MotionJudge {
-  cycles = [new Squat(), new Pushup(), new Situp(), new Kick(), new Punch()]; f = null; last = null; now = null; maybe = null; moving = false; events = [];
+  squat = new Squat(); kick = new Kick(); strikes = new Strikes(); roll = new Roll();
+  cycles = [this.squat, this.kick, this.strikes, this.strikes.hook, this.strikes.upper, this.roll]; f = null; last = null; now = null; maybe = null; moving = false; events = [];
   get reps() { return this.cycles.map(c => c.reps); }
   update(t, p, w) {
     if (!w || !Number.isFinite(w[0][0])) {
@@ -169,9 +198,12 @@ export class MotionJudge {
       return this.now;
     }
     const dt = this.last === null ? 1 : max(1e-3, t - this.last), fresh = features(w, p), old = this.f; this.last = t;
-    if (old) for (const n in fresh) fresh[n] = old[n] + dt / ((/^(kick|punch)/.test(n) ? SMOOTH_FAST : SMOOTH) + dt) * (fresh[n] - old[n]);
+    if (old) for (const n in fresh) fresh[n] = old[n] + dt / ((/^(kick|punch|roll)/.test(n) ? SMOOTH_FAST : SMOOTH) + dt) * (fresh[n] - old[n]);
     this.f = fresh;
-    for (const c of this.cycles) if (c.step(t, fresh)) this.events.push([t, c.name]);
+    const seen = name => this.events.push([t, name]);
+    if (this.squat.step(t, fresh)) seen(SQUAT);
+    if (this.roll.step(t, fresh)) seen(ROLL);
+    if (!this.roll.going(t)) { if (this.kick.step(t, fresh)) seen(KICK); this.strikes.step(t, fresh, this.kick.half).forEach(seen); }
     const newest = some => some.length ? some.reduce((a, b) => b.half > a.half ? b : a).name : null;
     this.now = newest(this.cycles.filter(c => c.sure(t)));
     this.maybe = this.now ?? newest(this.cycles.filter(c => c.active(t)));

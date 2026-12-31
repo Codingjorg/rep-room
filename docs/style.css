@@ -17,9 +17,15 @@ label { font-weight: 600; }
 #go:disabled { opacity: .6; cursor: wait; }
 #problem { color: var(--nearly); min-height: 1.5rem; }
 .facts { padding: 1rem 0 0 1.1rem; color: var(--dust); border-top: 1px solid var(--line); display: grid; gap: .35rem; }
-.rooms { margin-top: 1.5rem; }
+.rooms { margin-top: 1.5rem; display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; }
 
 #room { height: 100vh; display: grid; grid-template-rows: 1fr auto; }
+[data-mode=challenge] #room { grid-template-rows: auto 1fr auto; }
+#ask { position: relative; display: flex; align-items: baseline; gap: 1.2rem; padding: .3rem 1rem .6rem; background: var(--mat); font-variant-numeric: tabular-nums; }
+#asked { font-size: clamp(2rem, 8vh, 5rem); line-height: 1.05; letter-spacing: -.03em; color: var(--nearly); }
+#next { color: var(--dust); font-size: clamp(1rem, 3vh, 1.8rem); }
+#left { margin-left: auto; font-size: clamp(2rem, 8vh, 5rem); line-height: 1.05; }
+#bar { position: absolute; left: 0; bottom: 0; height: 5px; width: 100%; background: var(--go); transform-origin: left; }
 #grid { display: grid; gap: 4px; min-height: 0; overflow: hidden; justify-content: center; align-content: center; }
 .tile { position: relative; overflow: hidden; background: #0b0c0d; container-type: size; }
 .tile video, .tile canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
@@ -33,6 +39,7 @@ label { font-weight: 600; }
 .total small { display: block; font-size: clamp(10px, 4cqh, 18px); line-height: 1.6; font-weight: 600; letter-spacing: 0; }
 .parts { grid-column: 1 / -1; grid-row: 3; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 0 1em; font-size: clamp(10px, 4.4cqh, 20px); font-weight: 600; }
 .parts b { font-size: 1.5em; line-height: 1.1; }
+.parts .asked { color: var(--nearly); }
 .parts .on { color: var(--doing); }
 .speed { font-weight: 400; }
 footer { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; justify-content: space-between; padding: .5rem .8rem; background: var(--mat); font-size: .95rem; }

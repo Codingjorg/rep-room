@@ -1,0 +1,2 @@
+import fs from "node:fs";
+export function* frames(file) { const b = fs.readFileSync(file), N = b.readInt32BE(0); let o = 4; const f4 = () => { const v = b.readFloatBE(o); o += 4; return v; }, rows = k => Array.from({ length: 33 }, () => Array.from({ length: k }, f4)); for (let i = 0; i < N; i++) { const t = b.readDoubleBE(o); o += 8; const p = rows(4), w = rows(3); yield [t, Number.isFinite(p[0][0]) ? p : null, Number.isFinite(w[0][0]) ? w : null]; } }
