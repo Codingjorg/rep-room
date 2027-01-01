@@ -1,0 +1,4 @@
+// what the web rules say about every recording, for the check of the phone app (workout-phone/check.sh). node tests/export.mjs OUT.txt FOLDER...
+import fs from "node:fs"; import { frames } from "./read.mjs"; import { MotionJudge } from "../docs/motion.js"; const [, , out, ...dirs] = process.argv, lines = [];
+for (const d of dirs) for (const f of fs.readdirSync(d).filter(f => f.endsWith(".bin")).sort()) { const j = new MotionJudge(), ev = []; let i = 0; for (const [t, p, w] of frames(d + "/" + f)) { const n = j.events.length; j.update(t, p, w); for (const e of j.events.slice(n)) ev.push(i + " " + e[1]); i++; } lines.push(d + "/" + f + "|" + ev.join(",")); }
+fs.writeFileSync(out, lines.join("\n") + "\n"); console.log(lines.length, "recordings,", lines.reduce((s, l) => s + (l.split("|")[1] ? l.split(",").length : 0), 0), "reps on the website");
