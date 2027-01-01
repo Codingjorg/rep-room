@@ -168,7 +168,8 @@ class Strikes extends Cycle {
     return done;
   }
 }
-const HOOKS = { SWEEP: 40, WENT: .45, RAISE: .4, FORE: .7 }, UPPER = { TIME: .45, UP: .45, LOW: .3, TOP: .2, ALSO: .6, FORE: -.4, ELBOW: 125, RAISE: .85 };
+// UP = how far the hand must rise, LOW = how far below the shoulder it must start (arm lengths). Both a third of the first version: three times as sensitive.
+const HOOKS = { SWEEP: 40, WENT: .45, RAISE: .4, FORE: .7 }, UPPER = { TIME: .45, UP: .15, LOW: .1, TOP: .2, ALSO: .6, FORE: -.4, ELBOW: 125, RAISE: .85 };
 class Tally extends Cycle { constructor(name) { super(name, "punch_long_left"); } }
 
 // Down on the back with the feet over the head, hips over the shoulders, chest to the floor, up again. A forward roll has the opposite order.

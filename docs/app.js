@@ -3,6 +3,7 @@ import { EXERCISES } from "./motion.js";
 
 const $ = id => document.getElementById(id), LABELS = { "Squat": "Squats", "Kick": "Kicks", "Punch": "Punches", "Hook": "Hooks", "Uppercut": "Uppercuts", "Backwards roll": "Backwards rolls" };
 const MODE = document.documentElement.dataset.mode, SOLO = MODE === "solo", ASKS = SOLO || MODE === "challenge", SLOT = SOLO ? 35_000 : 20_000, STORE = ASKS ? "counts-" + MODE : "counts-2", none = () => EXERCISES.map(() => 0);
+const ALWAYS = "Backwards roll", ASKED = EXERCISES.filter(x => x !== ALWAYS);      // the interval rooms never ask for a roll, but one always counts
 const BONES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[27,31],[28,32]];
 const MOST = 12, UPLOAD = 3_000_000;                                  // people in one room; bits a second for all outgoing videos together
 const query = new URLSearchParams(location.search);
@@ -70,7 +71,7 @@ function say(...names) {
   (window.spoken ??= []).push(...names); const parts = Promise.all(names.map(clip));
   queue = queue.then(async () => { const ready = await parts; clearTimeout(after); await music?.hush(); for (const buffer of ready) { const s = sound.createBufferSource(); s.buffer = buffer; s.connect(sound.destination); free = Math.max(free, sound.currentTime); s.start(free); free += buffer.duration + .08; } }).catch(e => console.warn("voice", e)).then(() => { clearTimeout(after); if (!over) after = setTimeout(() => { if (!over) music?.resume(); }, Math.max(0, free - sound.currentTime) * 1000 + 200); });
 }
-function voice() { sound = new AudioContext(); sound.resume(); EXERCISES.forEach((_, i) => { for (const n of ["now-", "next-"]) clip(n + i).catch(() => {}); }); }
+function voice() { sound = new AudioContext(); sound.resume(); ASKED.forEach(x => { for (const n of ["now-", "next-"]) clip(n + EXERCISES.indexOf(x)).catch(() => {}); }); }
 const number = n => n < 100 ? ["n-" + n] : n < 4100 ? ["h-" + Math.floor(n / 100), ...(n % 100 ? ["n-" + n % 100] : [])] : [];
 
 async function finish() {
@@ -83,15 +84,15 @@ async function finish() {
 if (ASKS) $("again").onclick = () => location.reload();
 
 // Solo: the same as the challenge below, but the clock starts with the session, in a random round.
-const first = (1 + Math.floor(Math.random() * 1e6)) * SLOT * EXERCISES.length;
+const first = (1 + Math.floor(Math.random() * 1e6)) * SLOT * ASKED.length;
 const begun = () => !SOLO || started > 0, clock = () => SOLO ? first + Date.now() - started : Date.now();
 // The challenge: which movement is asked for follows from the clock, so everyone in the room gets the same one without a server.
 function order(round) {
-  let seed = round * 2654435761 >>> 0; const o = [...EXERCISES], random = () => { seed = seed + 0x6D2B79F5 >>> 0; let x = Math.imul(seed ^ seed >>> 15, 1 | seed); x ^= x + Math.imul(x ^ x >>> 7, 61 | x); return ((x ^ x >>> 14) >>> 0) / 2 ** 32; };
+  let seed = round * 2654435761 >>> 0; const o = [...ASKED], random = () => { seed = seed + 0x6D2B79F5 >>> 0; let x = Math.imul(seed ^ seed >>> 15, 1 | seed); x ^= x + Math.imul(x ^ x >>> 7, 61 | x); return ((x ^ x >>> 14) >>> 0) / 2 ** 32; };
   for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; } return o;
 }
 function asked(ms) {
-  const slot = Math.floor(ms / SLOT), n = EXERCISES.length, round = Math.floor(slot / n), o = order(round);
+  const slot = Math.floor(ms / SLOT), n = ASKED.length, round = Math.floor(slot / n), o = order(round);
   if (o[0] === order(round - 1)[n - 1]) [o[0], o[1]] = [o[1], o[0]];                 // never the same one twice in a row
   return o[slot % n];
 }
@@ -154,7 +155,7 @@ function track() {
     if (d.error) return failed(d.error);
     if (d.ended) { mine.note = "The camera stopped"; return update(people.get("me"), mine); }
     if (over) return; if (ASKS) { if (!started) startSession(); else tick(); if (over) return; }
-    const t = clock(); if (ASKS) points = points.map((n, i) => n + ([asked(t), asked(t - 1500)].includes(EXERCISES[i]) ? d.counts[i] - raw[i] : 0));      // a rep that ends just after the switch still counts
+    const t = clock(); if (ASKS) points = points.map((n, i) => n + (EXERCISES[i] === ALWAYS || [asked(t), asked(t - 1500)].includes(EXERCISES[i]) ? d.counts[i] - raw[i] : 0));      // a rep that ends just after the switch still counts
     raw = d.counts; Object.assign(mine, { counts: ASKS ? points : raw.map((n, i) => n - zero[i]), now: d.now, maybe: d.maybe, fps: d.fps, model: d.model, chip: d.chip, note: d.now || d.maybe ? "" : !d.joints ? "Nobody in view" : !d.whole ? "Whole body not in view" : "" });
     window.me = mine; const p = people.get("me"); if (performance.now() - waiting > 90 || sum(mine.counts) !== p.total) { if (sum(mine.counts) !== p.total) keep(mine.counts); waiting = performance.now(); update(p, mine); }
     skeleton(d.joints, d); share();
