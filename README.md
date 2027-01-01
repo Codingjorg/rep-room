@@ -1,6 +1,6 @@
 # Rep Room
 
-Work out on camera together. Everyone who opens the page gets an equal share of the screen; every squat, kick, punch, hook, uppercut and backwards roll counts as one action, and the most actions leads.
+Work out on camera together. Everyone who opens the page gets an equal share of the screen; every squat, kick, punch, hook, uppercut, backwards roll and single leg lateral hop (LFSLLH / RFSLLH) counts as one action, and the most actions leads.
 
 - `/challenge/` asks for one movement at a time, a new one every 20 seconds, the same for everybody.
 - `/solo/` is for one person: a new movement every 35 seconds, no connection to anyone.

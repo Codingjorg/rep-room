@@ -1,8 +1,9 @@
 import { joinRoom } from "./vendor/trystero.js";
 import { EXERCISES } from "./motion.js";
 
-const $ = id => document.getElementById(id), LABELS = { "Squat": "Squats", "Kick": "Kicks", "Punch": "Punches", "Hook": "Hooks", "Uppercut": "Uppercuts", "Backwards roll": "Backwards rolls" };
-const MODE = document.documentElement.dataset.mode, SOLO = MODE === "solo", ASKS = SOLO || MODE === "challenge", SLOT = SOLO ? 35_000 : 20_000, STORE = ASKS ? "counts-" + MODE : "counts-2", none = () => EXERCISES.map(() => 0);
+const $ = id => document.getElementById(id), LABELS = { "Squat": "Squats", "Kick": "Kicks", "Punch": "Punches", "Hook": "Hooks", "Uppercut": "Uppercuts", "Backwards roll": "Backwards rolls", "LFSLLH": "LFSLLH", "RFSLLH": "RFSLLH" };
+const WORDS = { ...LABELS, LFSLLH: "Left foot lateral hops", RFSLLH: "Right foot lateral hops" }, FULL = { LFSLLH: "Left foot single leg lateral hops", RFSLLH: "Right foot single leg lateral hops" };
+const MODE = document.documentElement.dataset.mode, SOLO = MODE === "solo", ASKS = SOLO || MODE === "challenge", SLOT = SOLO ? 35_000 : 20_000, STORE = ASKS ? "counts-" + MODE : "counts-3", none = () => EXERCISES.map(() => 0);
 const ALWAYS = "Backwards roll", ASKED = EXERCISES.filter(x => x !== ALWAYS);      // the interval rooms never ask for a roll, but one always counts
 const BONES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[27,31],[28,32]];
 const MOST = 12, UPLOAD = 3_000_000;                                  // people in one room; bits a second for all outgoing videos together
@@ -32,7 +33,7 @@ function add(id, name) {
   p.nameEl = make("div", "name", left); p.doing = make("div", "doing", left);
   const total = make("div", "total", words); p.totalEl = make("b", "", total); p.rank = make("small", "", total);
   const parts = make("div", "parts", words);
-  p.parts = EXERCISES.map(x => { const s = make("span", "", parts), b = make("b", "", s); s.append(" " + LABELS[x]); return { s, b }; }); p.speed = make("span", "speed", parts);
+  p.parts = EXERCISES.map(x => { const s = make("span", "", parts), b = make("b", "", s); s.append(" " + LABELS[x]); if (FULL[x]) s.title = FULL[x]; return { s, b }; }); p.speed = make("span", "speed", parts);
   people.set(id, p); if (ASKS && begun()) p.parts.forEach(({ s }, i) => s.classList.toggle("asked", EXERCISES[i] === asked(clock()))); update(p, { name, counts: p.counts, now: null, maybe: null, fps: 0 }); layout(); return p;
 }
 function drop(id) { people.get(id)?.tile.remove(); people.delete(id); layout(); ranks(); }
@@ -77,7 +78,7 @@ const number = n => n < 100 ? ["n-" + n] : n < 4100 ? ["h-" + Math.floor(n / 100
 async function finish() {
   if (over) return; over = true; const counts = [...mine.counts], total = sum(counts); forget();
   worker?.terminate(); camera.getTracks().forEach(t => t.stop()); music?.stop();
-  for (const [i, x] of EXERCISES.entries()) { const li = make("li", "", $("sums")); make("b", "", li).textContent = counts[i]; li.append(" " + (counts[i] === 1 ? x : LABELS[x])); }
+  for (const [i, x] of EXERCISES.entries()) { const li = make("li", "", $("sums")); make("b", "", li).textContent = counts[i]; li.append(" " + (FULL[x] ?? (counts[i] === 1 ? x : LABELS[x]))); }
   $("all").textContent = `${total} ${total === 1 ? "action" : "actions"} in total`; $("room").hidden = true; $("over").hidden = false; $("again").focus();
   say("done", ...counts.flatMap((n, i) => ["now-" + i, ...number(n)])); await room?.leave(); room = null;
 }
@@ -103,8 +104,8 @@ function tick() {
   if (total <= 0) return finish();
   if (started && saidNow !== slot) { saidNow = slot; say("now-" + EXERCISES.indexOf(now)); }
   if (started && !last && left <= CALL && saidNext !== slot) { saidNext = slot; say("next-" + EXERCISES.indexOf(asked(t + SLOT))); }
-  if ($("asked").textContent !== LABELS[now]) { $("asked").textContent = LABELS[now]; for (const p of people.values()) p.parts.forEach(({ s }, i) => s.classList.toggle("asked", EXERCISES[i] === now)); }
-  $("next").textContent = (last ? "Last one" : "Next: " + LABELS[asked(t + SLOT)]) + (started ? `. ${Math.floor(Math.ceil(total / 1000) / 60)}:${String(Math.ceil(total / 1000) % 60).padStart(2, "0")} left in total` : ""); $("left").textContent = Math.ceil(left / 1000); $("bar").style.transform = `scaleX(${left / SLOT})`;
+  if ($("asked").textContent !== WORDS[now]) { $("asked").textContent = WORDS[now]; for (const p of people.values()) p.parts.forEach(({ s }, i) => s.classList.toggle("asked", EXERCISES[i] === now)); }
+  $("next").textContent = (last ? "Last one" : "Next: " + WORDS[asked(t + SLOT)]) + (started ? `. ${Math.floor(Math.ceil(total / 1000) / 60)}:${String(Math.ceil(total / 1000) % 60).padStart(2, "0")} left in total` : ""); $("left").textContent = Math.ceil(left / 1000); $("bar").style.transform = `scaleX(${left / SLOT})`;
 }
 if (ASKS) { tick(); setInterval(tick, 100); }
 // everybody gets the same size: the column count that gives the largest 16:9 tiles
@@ -165,7 +166,7 @@ function track() {
 }
 
 function connect() {
-  room = joinRoom({ appId: "rep-room/2/" + location.host + location.pathname.replace(/index\.html$/, ""), identity: "none", maxUsers: MOST, ...(secret() && { password: secret() }) }, secret() ? "private" : "open");
+  room = joinRoom({ appId: "rep-room/3/" + location.host + location.pathname.replace(/index\.html$/, ""), identity: "none", maxUsers: MOST, ...(secret() && { password: secret() }) }, secret() ? "private" : "open");
   const state = room.makeAction("state"); send = state.send;
   state.onMessage((d, { peerId }) => { const s = clean(d); if (s) update(people.get(peerId) ?? add(peerId, s.name), s); });
   room.onPeerJoin(({ peerId }) => { if (!people.has(peerId)) add(peerId, "Connecting"); room.addStream(camera, { target: peerId }).then(budget).catch(() => {}); share(true); });

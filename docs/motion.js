@@ -1,7 +1,7 @@
 // The movement rules: judges squats, kicks, punches, hooks, uppercuts and backwards rolls from how the joints MOVE over time.
 // Squat and Kick are the same rules as motion.py of the PC version; tests/check.mjs compares them on stored recordings.
-export const EXERCISES = ["Squat", "Kick", "Punch", "Hook", "Uppercut", "Backwards roll"];
-const [SQUAT, KICK, PUNCH, HOOK, UPPERCUT, ROLL] = EXERCISES;
+export const EXERCISES = ["Squat", "Kick", "Punch", "Hook", "Uppercut", "Backwards roll", "LFSLLH", "RFSLLH"];      // the last two: left / right foot single leg lateral hop
+const [SQUAT, KICK, PUNCH, HOOK, UPPERCUT, ROLL, HOP_LEFT, HOP_RIGHT] = EXERCISES;
 const VISIBLE = .5, SMOOTH = .09, SMOOTH_FAST = .03, STILL_AFTER = 1.6, MOVE_DEG = 9, MOVE_WINDOW = .7, MAX_REP = 12, MIN_REP = .35, PLANTED = .45, LOST_RESET = .7, NEVER = -1e9;
 const SIDES = ["left", "right"], { min, max, abs, hypot, sqrt } = Math, DEG = 180 / Math.PI;
 const LIMBS = [[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,25],[25,27],[24,26],[26,28]];
@@ -27,6 +27,7 @@ export function features(w, p) {
   SIDES.forEach((s, i) => {
     const o = 1 - i;
     f["kick_up_" + s] = down(27+i, 27+o) / size; f["kick_long_" + s] = length(27+i, 23+i) / legs[i]; f["kick_stand_" + s] = down(23+o, 27+o) / size;
+    f["hop_x_" + s] = p[27+i][0]; f["hop_y_" + s] = p[27+i][1]; f["hop_see_" + s] = vis(27+i);
     f["kick_thigh_" + s] = down(23+i, 25+i) / size; f["kick_see_" + s] = min(...leg);
     f["punch_long_" + s] = length(15+i, 11+i) / arms[i]; f["punch_drop_" + s] = down(11+i, 15+i) / arms[i]; f["punch_see_" + s] = arm[i];
     f["punch_x_" + s] = (w[15+i][0] - w[11+i][0]) / arms[i]; f["punch_z_" + s] = (w[15+i][2] - w[11+i][2]) / arms[i];      // where the hand is, seen from the shoulder
@@ -34,6 +35,7 @@ export function features(w, p) {
   });
   const chest = [0, 1, 2].map(k => spine[(k+1)%3] * across[(k+2)%3] - spine[(k+2)%3] * across[(k+1)%3]);
   return Object.assign(f, {
+    hop_seat: (p[23][1] + p[24][1]) / 2, hop_leg: metre * size, hop_front: abs(across[0]) / (hypot(...across) + 1e-9),      // places in picture heights; 1 = the body faces the camera or turns its back
     roll_chest: -chest[1] / (hypot(...chest) + 1e-9), roll_feet: (down(27, 11) + down(28, 12)) / 2 / size,       // 1 = chest to the ceiling, -1 = to the floor; feet above the shoulders
     knee: both(knee, leg), hip: both(hip, leg), elbow: both(elbow, arm), tilt: Math.atan2(hypot(spine[0], spine[2]), -spine[1]) * DEG,
     hip_height: both(two.map(i => down(23+i, 27+i) / legs[i]), leg), knee_below: both(two.map(i => down(23+i, 25+i) / legs[i]), leg), press: both(two.map(i => down(11+i, 15+i) / arms[i]), arm),
@@ -188,23 +190,54 @@ class Roll extends Cycle {
   }
 }
 
+// Hopping sideways on one foot: that foot jumps to a new place and lands while the other foot stays up the whole time.
+// Skater jumps change foot, two-footed hops have no foot up and hopping on the spot goes nowhere, so none of them count.
+class Hops {
+  constructor() { this.left = new Tally(HOP_LEFT); this.right = new Tally(HOP_RIGHT); this.reset(); }
+  reset() { this.left?.reset(); this.right?.reset(); this.foot = null; this.path = []; this.leg = 0; this.since = this.from = 0; this.loose = null; this.first = NEVER; this.open = false; }
+  step(t, f) {
+    this.leg = this.leg ? this.leg + .05 * (f.hop_leg - this.leg) : f.hop_leg;
+    const up = (f.hop_y_left - f.hop_y_right) / this.leg, seen = min(f.hop_see_left, f.hop_see_right) > .4 && f.see_body > VISIBLE && f.tilt < 50 && f.hip_height > .55 && f.hop_front > HOP.FRONT;
+    const foot = !seen || abs(up) < HOP.LIFT ? null : up > 0 ? "left" : "right";                           // the lower foot carries the body
+    if (foot !== this.foot) {
+      if (foot === null && seen && t - (this.loose ??= t) < .12) return null;                               // a moment of jitter
+      this.foot = foot; this.path = []; this.since = this.from = t; this.first = NEVER; this.open = false;
+    }
+    this.loose = null; if (!foot) return null;
+    const c = this[foot], all = this.path, now = { t, x: f["hop_x_" + foot] / this.leg, y: f["hop_y_" + foot] / this.leg, seat: f.hop_seat / this.leg };
+    all.push(now); while (t - all[0].t > HOP.TIME + .1) all.shift(); const P = all.filter(q => q.t >= this.from && t - q.t <= HOP.TIME);      // since the last landing
+    let a = now, b = now, low = now, far = 0;                                                               // the widest jump in the path: from a to b
+    for (const s of [1, -1]) { let m = P[0]; for (const q of P) { if (s * q.x < s * m.x) m = q; if (s * (q.x - m.x) > far) { far = s * (q.x - m.x); a = m; b = q; } } }
+    const before = all.filter(q => q.t <= a.t && a.t - q.t < .13), still = before.length > 1 && a.t - before[0].t >= HOP.STILL && before.every(q => abs(q.x - a.x) < HOP.STEADY);      // it stood here before it jumped
+    if (far < HOP.FAR || !still || b.t - a.t > HOP.QUICK + far / 4) return null;                          // slower than this is a shuffle, not a jump
+    const landed = abs(now.x - b.x) > .04 || P.filter(q => t - q.t < .09).every(q => abs(q.x - now.x) < .035) && t - a.t > .15;
+    const rise = max(...P.filter(q => q.t >= a.t - .15).map(q => q.seat)) - min(...P.filter(q => q.t >= a.t).map(q => q.seat));
+    c.moved = t; if (c.half < a.t) c.half = t;
+    if (!landed || rise < HOP.RISE || t - this.since < HOP.HOLD) return null;
+    this.from = b.t; c.half = t;
+    if (!this.open && t - this.first > HOP.NEXT) { this.first = t; return null; }                          // one hop alone may be a stumble: it counts together with the next one
+    c.reps += this.open ? 1 : 2; const both = !this.open; this.open = true; c.rep = t; return both ? [c.name, c.name] : [c.name];
+  }
+}
+const HOP = { LIFT: .12, FAR: .14, TIME: .7, RISE: .04, HOLD: .25, FRONT: .5, QUICK: .42, STILL: .04, STEADY: .08, NEXT: 2.5 };
+
 // Feed it one body per picture; it tells what is being done right now and counts the reps.
 export class MotionJudge {
-  squat = new Squat(); kick = new Kick(); strikes = new Strikes(); roll = new Roll();
-  cycles = [this.squat, this.kick, this.strikes, this.strikes.hook, this.strikes.upper, this.roll]; f = null; last = null; now = null; maybe = null; moving = false; events = [];
+  squat = new Squat(); kick = new Kick(); strikes = new Strikes(); roll = new Roll(); hops = new Hops();
+  cycles = [this.squat, this.kick, this.strikes, this.strikes.hook, this.strikes.upper, this.roll, this.hops.left, this.hops.right]; f = null; last = null; now = null; maybe = null; moving = false; events = [];
   get reps() { return this.cycles.map(c => c.reps); }
   update(t, p, w) {
     if (!w || !Number.isFinite(w[0][0])) {
-      if (this.last !== null && t - this.last > LOST_RESET && this.f) { this.f = this.now = this.maybe = null; this.moving = false; this.cycles.forEach(c => c.reset()); }
+      if (this.last !== null && t - this.last > LOST_RESET && this.f) { this.f = this.now = this.maybe = null; this.moving = false; this.cycles.forEach(c => c.reset()); this.hops.reset(); }
       return this.now;
     }
     const dt = this.last === null ? 1 : max(1e-3, t - this.last), fresh = features(w, p), old = this.f; this.last = t;
-    if (old) for (const n in fresh) fresh[n] = old[n] + dt / ((/^(kick|punch|roll)/.test(n) ? SMOOTH_FAST : SMOOTH) + dt) * (fresh[n] - old[n]);
+    if (old) for (const n in fresh) fresh[n] = old[n] + dt / ((/^(kick|punch|roll|hop_)/.test(n) ? SMOOTH_FAST : SMOOTH) + dt) * (fresh[n] - old[n]);
     this.f = fresh;
     const seen = name => this.events.push([t, name]);
     if (this.squat.step(t, fresh)) seen(SQUAT);
     if (this.roll.step(t, fresh)) seen(ROLL);
-    if (!this.roll.going(t)) { if (this.kick.step(t, fresh)) seen(KICK); this.strikes.step(t, fresh, this.kick.half).forEach(seen); }
+    if (!this.roll.going(t)) { if (this.kick.step(t, fresh)) seen(KICK); this.strikes.step(t, fresh, this.kick.half).forEach(seen); const hop = this.hops.step(t, fresh); hop?.forEach(seen); }
     const newest = some => some.length ? some.reduce((a, b) => b.half > a.half ? b : a).name : null;
     this.now = newest(this.cycles.filter(c => c.sure(t)));
     this.maybe = this.now ?? newest(this.cycles.filter(c => c.active(t)));
