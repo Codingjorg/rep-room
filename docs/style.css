@@ -22,6 +22,14 @@ label { font-weight: 600; }
 .facts { padding: 1rem 0 0 1.1rem; color: var(--dust); border-top: 1px solid var(--line); display: grid; gap: .35rem; }
 .rooms { margin-top: 1.5rem; display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; }
 
+#music { display: grid; gap: .6rem; margin-bottom: 1.5rem; padding: 1rem; border: 1px solid var(--line); border-radius: 6px; background: #000; }
+#music h2, #music h2 img { display: block; line-height: 0; }
+#linked, #find { display: grid; gap: .6rem; } #find { grid-template-columns: 1fr auto; }
+#music ul { list-style: none; padding: 0; } #music li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .25rem 0; overflow-wrap: anywhere; } #music li button { padding: .2rem .6rem; }
+#music h3 { font-size: 1rem; margin-top: .6rem; } #found { max-height: 22rem; overflow: auto; }
+#musicsays { color: var(--nearly); } #musicsays:empty { display: none; } .small { font-size: .9rem; color: var(--dust); }
+#playing { display: flex; align-items: center; gap: .6rem; } #cover { height: 2.6rem; border-radius: 4px; }
+
 #sums { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem 2rem; font-size: 1.25rem; }
 #sums b { display: block; font-size: 3.5rem; line-height: 1; font-variant-numeric: tabular-nums; }
 #all { margin: 1.5rem 0; padding-top: 1rem; border-top: 1px solid var(--line); font-weight: 700; font-size: 1.25rem; }

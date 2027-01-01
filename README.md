@@ -13,6 +13,8 @@ Work out on camera together. Everyone who opens the page gets an equal share of 
 
 `docs/` is the whole website. `tests/check.mjs` compares the movement rules with the PC version; `tests/room.mjs` lets several browsers join a room with films as cameras.
 
+- The solo room can play music from a linked Spotify Premium account (`docs/spotify.js`; client ID in `docs/spotify-config.js`). Sign-in is OAuth with PKCE on Spotify's own page: the site never gets a user name or password.
+
 The voice in `docs/voice/` was made with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0).
 
 Uses [MediaPipe](https://github.com/google-ai-edge/mediapipe) (Apache 2.0) and [Trystero](https://github.com/dmotz/trystero) (MIT).

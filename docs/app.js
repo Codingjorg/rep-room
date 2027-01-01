@@ -63,18 +63,19 @@ const forget = () => { keep(none()); try { sessionStorage.removeItem(BEGAN); } c
 
 // The voice: recorded words in voice/, played one after the other.
 let sound, free = 0; const clips = new Map();
+const music = SOLO ? await import("./spotify.js").catch(e => { console.warn("music", e); return null; }) : null; let after;
 const clip = n => { if (!clips.has(n)) clips.set(n, fetch(`voice/${n}.mp3`).then(r => r.arrayBuffer()).then(b => sound.decodeAudioData(b))); return clips.get(n); };
 let queue = Promise.resolve();
 function say(...names) {
   (window.spoken ??= []).push(...names); const parts = Promise.all(names.map(clip));
-  queue = queue.then(async () => { for (const buffer of await parts) { const s = sound.createBufferSource(); s.buffer = buffer; s.connect(sound.destination); free = Math.max(free, sound.currentTime); s.start(free); free += buffer.duration + .08; } }).catch(e => console.warn("voice", e));
+  queue = queue.then(async () => { const ready = await parts; clearTimeout(after); await music?.hush(); for (const buffer of ready) { const s = sound.createBufferSource(); s.buffer = buffer; s.connect(sound.destination); free = Math.max(free, sound.currentTime); s.start(free); free += buffer.duration + .08; } }).catch(e => console.warn("voice", e)).then(() => { clearTimeout(after); if (!over) after = setTimeout(() => { if (!over) music?.resume(); }, Math.max(0, free - sound.currentTime) * 1000 + 200); });
 }
 function voice() { sound = new AudioContext(); sound.resume(); EXERCISES.forEach((_, i) => { for (const n of ["now-", "next-"]) clip(n + i).catch(() => {}); }); }
 const number = n => n < 100 ? ["n-" + n] : n < 4100 ? ["h-" + Math.floor(n / 100), ...(n % 100 ? ["n-" + n % 100] : [])] : [];
 
 async function finish() {
   if (over) return; over = true; const counts = [...mine.counts], total = sum(counts); forget();
-  worker?.terminate(); camera.getTracks().forEach(t => t.stop());
+  worker?.terminate(); camera.getTracks().forEach(t => t.stop()); music?.stop();
   for (const [i, x] of EXERCISES.entries()) { const li = make("li", "", $("sums")); make("b", "", li).textContent = counts[i]; li.append(" " + (counts[i] === 1 ? x : LABELS[x])); }
   $("all").textContent = `${total} ${total === 1 ? "action" : "actions"} in total`; $("room").hidden = true; $("over").hidden = false; $("again").focus();
   say("done", ...counts.flatMap((n, i) => ["now-" + i, ...number(n)])); await room?.leave(); room = null;
@@ -180,7 +181,7 @@ $("join").onsubmit = async e => {
   mine.name = SOLO ? "You" : $("name").value.trim().slice(0, 20); if (!mine.name) return tell("Write a name first.");
   if (!("MediaStreamTrackProcessor" in window) || !navigator.mediaDevices) return tell("This needs Chrome, Edge or another Chromium browser on a PC.");
   $("go").disabled = true; tell("");
-  if (ASKS) voice();
+  if (ASKS) { voice(); music?.unlock(); }
   try { camera = await navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 30 } } }); }
   catch (x) { $("go").disabled = false; return tell({ NotAllowedError: "The camera is blocked. Allow it with the camera icon in the address bar, then try again.", NotFoundError: "No camera was found. Plug one in and try again.", NotReadableError: "Another program is using the camera. Close it and try again." }[x.name] ?? "The camera did not start: " + x.message); }
   if (!SOLO) try { localStorage.setItem("name", mine.name); } catch {}
@@ -189,6 +190,6 @@ $("join").onsubmit = async e => {
   track(); if (!SOLO) connect(); navigator.wakeLock?.request("screen").catch(() => {});
 };
 $("zero").onclick = () => { zero = [...raw]; points = none(); mine.counts = none(); keep(mine.counts); update(people.get("me"), mine); share(true); };
-$("leave").onclick = async () => { over = true; forget(); camera.getTracks().forEach(t => t.stop()); worker?.terminate(); await Promise.race([room?.leave(), new Promise(r => setTimeout(r, 800))]); location.reload(); };
+$("leave").onclick = async () => { over = true; forget(); clearTimeout(after); const quiet = music?.stop(); camera.getTracks().forEach(t => t.stop()); worker?.terminate(); await Promise.race([room?.leave(), new Promise(r => setTimeout(r, 800))]); await quiet; location.reload(); };
 if (!SOLO) $("invite").onclick = async () => { try { await navigator.clipboard.writeText(location.href); $("invite").textContent = "Link copied"; } catch { $("invite").textContent = "Copy the address bar"; } setTimeout(() => { $("invite").textContent = "Copy invite link"; }, 2000); };
 addEventListener("pagehide", () => { room?.leave(); });
