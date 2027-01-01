@@ -25,7 +25,7 @@ async function link() {
 }
 async function keys(form) {
   const r = await fetch(AUTH + "api/token", { method: "POST", body: new URLSearchParams({ client_id: CLIENT_ID, ...form }), credentials: "omit", cache: "no-store" }), d = await r.json().catch(() => ({}));
-  if (!r.ok) { if (d.error === "invalid_grant") forget(); throw new Error(d.error === "invalid_grant" ? "The Spotify link has ended. Link it again." : "Spotify did not accept the sign-in. Try again in a moment."); }
+  if (!r.ok) { if (d.error === "invalid_grant") forget(); throw new Error(d.error === "invalid_grant" ? "Your Spotify login has ended. Log in again." : "Spotify did not accept the sign-in. Try again in a moment."); }
   access = d.access_token; ends = Date.now() + (d.expires_in - 60) * 1000; if (d.refresh_token) write(localStorage, KEY, d.refresh_token); return access;
 }
 async function comeBack() {                                          // returning from Spotify with a one-time code
@@ -33,11 +33,11 @@ async function comeBack() {                                          // returnin
   history.replaceState(null, "", location.pathname);                 // the code must not stay in the address bar or history
   let trip; try { trip = JSON.parse(read(sessionStorage, TRIP)); } catch {} write(sessionStorage, TRIP, null);
   if (!trip || trip.state !== q.get("state")) throw new Error("That sign-in did not start here, so it was ignored.");
-  if (q.has("error")) throw new Error("Spotify was not linked.");
+  if (q.has("error")) throw new Error("The Spotify login was cancelled.");
   await keys({ grant_type: "authorization_code", code: q.get("code"), redirect_uri: BACK, code_verifier: trip.verifier });
 }
 // one tab at a time, because Spotify may replace the key when it is used
-const token = (fresh = false) => navigator.locks.request("spotify-key", async () => { if (!fresh && access && Date.now() < ends) return access; const k = read(localStorage, KEY); if (!k) throw new Error("Spotify is not linked."); return keys({ grant_type: "refresh_token", refresh_token: k }); });
+const token = (fresh = false) => navigator.locks.request("spotify-key", async () => { if (!fresh && access && Date.now() < ends) return access; const k = read(localStorage, KEY); if (!k) throw new Error("You are not logged in to Spotify."); return keys({ grant_type: "refresh_token", refresh_token: k }); });
 function forget() { access = ""; ends = 0; write(localStorage, KEY, null); write(localStorage, PICK, null); pick = { songs: [] }; player?.disconnect(); player = device = null; show(); }
 
 async function api(path, method = "GET", body, again = true) {
@@ -73,7 +73,7 @@ function start() {
     player = new Spotify.Player({ name: "Rep Room", volume: .6, getOAuthToken: give => token().then(give, x => say(x.message)) });
     player.addListener("ready", ({ device_id }) => { device = device_id; }); player.addListener("not_ready", () => { device = null; });
     player.addListener("player_state_changed", playing);
-    for (const [e, t] of [["initialization_error", "Spotify's player does not work in this browser."], ["authentication_error", "Spotify did not accept the link. Unlink and link again."], ["account_error", "Playing music needs Spotify Premium."], ["playback_error", "Spotify could not play this."], ["autoplay_failed", "The browser blocked the music. Press Play music."]]) player.addListener(e, () => trouble(t));
+    for (const [e, t] of [["initialization_error", "Spotify's player does not work in this browser."], ["authentication_error", "Spotify did not accept the login. Log out and log in again."], ["account_error", "Playing music needs Spotify Premium."], ["playback_error", "Spotify could not play this."], ["autoplay_failed", "The browser blocked the music. Press Play music."]]) player.addListener(e, () => trouble(t));
     player.connect();
   };
   if (window.Spotify) return make();
@@ -100,8 +100,9 @@ export const stop = () => { stopped = true; $("playing").hidden = true; return P
 
 if (CLIENT_ID) {
   $("music").hidden = false;
-  $("link").onclick = attempt(link); $("find").onsubmit = attempt(search); $("lists").onclick = attempt(mine); $("unlink").onclick = () => { forget(); say("Spotify is unlinked and its key is deleted from this computer."); };
+  $("link").onclick = attempt(link); $("find").onsubmit = attempt(search); $("lists").onclick = attempt(mine); $("unlink").onclick = () => { forget(); say("You are logged out of Spotify, and its key is deleted from this computer."); };
   $("hold").onclick = () => { wanted = !wanted; $("hold").textContent = wanted ? "Pause music" : "Play music"; if (wanted) { unlock(); resume(); } else next(() => player?.pause()); };
   $("skip").onclick = () => { if (!begun) return; wanted = true; $("hold").textContent = "Pause music"; next(() => player.nextTrack()); };   // skipping also starts paused music
-  show(); comeBack().catch(x => say(x.message)).then(() => { show(); start(); });
+  const now = location.hash === "#spotify-login"; if (now) history.replaceState(null, "", location.pathname);      // from the button on the front page
+  show(); if (now && !linked()) attempt(link)(); else comeBack().catch(x => say(x.message)).then(() => { show(); start(); });
 }

@@ -12,16 +12,16 @@
   <h1>Solo Interval Room</h1>
   <p class="lead">Just you. The room asks for one movement, and a new one every 35 seconds: squats, kicks, punches, hooks, uppercuts or backwards rolls. Only the movement it asks for counts. A voice tells you what comes next. After 40 minutes you get your total for each movement.</p>
   <section id="music" hidden>
-    <h2><a href="https://open.spotify.com/" target="_blank" rel="noopener"><img src="spotify-logo.png" alt="Spotify" height="32"></a></h2>
-    <button id="link" type="button">Link Spotify to play your own music</button>
+    <button id="link" type="button" class="button spotify"><img src="spotify-logo.png" alt="" height="26"><span>Log in with Spotify</span><small>Play your own music while you work out</small></button>
     <div id="linked" hidden>
+      <h2><a href="https://open.spotify.com/" target="_blank" rel="noopener"><img src="spotify-logo.png" alt="Spotify" height="32"></a></h2>
       <ul id="picked" aria-label="Chosen music"></ul>
       <form id="find"><input id="query" maxlength="250" autocomplete="off" aria-label="Search Spotify" placeholder="Song, album or playlist"><button>Search</button></form>
-      <p class="tools"><button id="lists" type="button">Show my playlists</button><button id="unlink" type="button">Unlink Spotify</button></p>
+      <p class="tools"><button id="lists" type="button">Show my playlists</button><button id="unlink" type="button">Log out of Spotify</button></p>
       <div id="found"></div>
     </div>
     <p id="musicsays" role="status"></p>
-    <p class="small">Needs Spotify Premium. You sign in on Spotify’s own page, so this site never sees your user name or password. It keeps a key on this computer until you unlink. You can also cancel it <a href="https://www.spotify.com/account/apps/" target="_blank" rel="noopener">at Spotify</a>.</p>
+    <p class="small">Needs Spotify Premium. You sign in on Spotify’s own page, so this site never sees your user name or password. It keeps a key on this computer until you log out. You can also cancel it <a href="https://www.spotify.com/account/apps/" target="_blank" rel="noopener">at Spotify</a>.</p>
   </section>
   <form id="join">
     <button id="go">Turn on camera and start</button>

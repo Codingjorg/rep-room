@@ -18,6 +18,9 @@ label { font-weight: 600; }
 .button { display: block; text-align: center; text-decoration: none; font-weight: 700; border-radius: 6px; border: 1px solid var(--dust); background: var(--mat); padding: .8rem; }
 .button:hover { border-color: var(--chalk); }
 .button small { display: block; font-weight: 400; color: var(--dust); }
+.spotify { width: 100%; background: #000; }
+.spotify img { display: inline-block; vertical-align: middle; margin-right: .8rem; }
+.spotify span { vertical-align: middle; }
 #problem { color: var(--nearly); min-height: 1.5rem; }
 .facts { padding: 1rem 0 0 1.1rem; color: var(--dust); border-top: 1px solid var(--line); display: grid; gap: .35rem; }
 .rooms { margin-top: 1.5rem; display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; }
