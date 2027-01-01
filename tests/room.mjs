@@ -7,7 +7,7 @@ const base = process.env.SUB ? `http://127.0.0.1:${srv.address().port}/rep/${pro
 const all = await Promise.all(films.map(async (f, i) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rep-")), b = await puppeteer.launch({ executablePath: "/usr/bin/google-chrome", headless: true, userDataDir: dir, defaultViewport: { width: 1280, height: 720 }, args: ["--mute-audio", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-video-capture=${H}/clips/${f}.mjpeg`, ...(process.env.CHROME ?? "").split(" ").filter(Boolean)] });
   const p = (await b.pages())[0], log = []; p.on("console", m => log.push(m.type() + ": " + m.text().slice(0, 250))); p.on("pageerror", e => log.push("PAGE ERROR " + e.message)); p.on("requestfailed", r => log.push("failed " + r.url().slice(0, 100)));
-  await p.goto(base + (process.env.QUERY ?? "") + room); await p.type("#name", f + i); await p.click("#go"); return { b, p, log, dir, f };
+  await p.goto(base + (process.env.QUERY ?? "") + room); if (await p.$("#name")) await p.type("#name", f + i); await p.click("#go"); return { b, p, log, dir, f };
 }));
 await new Promise(r => setTimeout(r, secs * 1000));
 for (const [i, { p, log, f }] of all.entries()) {

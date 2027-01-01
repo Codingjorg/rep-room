@@ -2,7 +2,7 @@ import { joinRoom } from "./vendor/trystero.js";
 import { EXERCISES } from "./motion.js";
 
 const $ = id => document.getElementById(id), LABELS = { "Squat": "Squats", "Kick": "Kicks", "Punch": "Punches", "Hook": "Hooks", "Uppercut": "Uppercuts", "Backwards roll": "Backwards rolls" };
-const CHALLENGE = document.documentElement.dataset.mode === "challenge", SLOT = 20_000, STORE = CHALLENGE ? "counts-challenge" : "counts-2", none = () => EXERCISES.map(() => 0);
+const MODE = document.documentElement.dataset.mode, SOLO = MODE === "solo", ASKS = SOLO || MODE === "challenge", SLOT = SOLO ? 35_000 : 20_000, STORE = ASKS ? "counts-" + MODE : "counts-2", none = () => EXERCISES.map(() => 0);
 const BONES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[27,31],[28,32]];
 const MOST = 12, UPLOAD = 3_000_000;                                  // people in one room; bits a second for all outgoing videos together
 const query = new URLSearchParams(location.search);
@@ -14,13 +14,14 @@ let room, send, camera, worker, zero = kept().map(n => -n), raw = none(), points
 const sum = a => a.reduce((x, y) => x + y, 0), make = (tag, cls, parent) => { const e = document.createElement(tag); if (cls) e.className = cls; parent?.append(e); return e; };
 
 function door() {
+  if (SOLO) return;
   const p = secret(); $("who").textContent = p ? "This is a private room: only people with the link can join and see your camera." : "This is the open room: anyone who opens this page can join and see your camera.";
   $("private").hidden = !!p; $("public").hidden = !p;
 }
-$("public").onclick = e => { e.preventDefault(); history.replaceState(null, "", location.pathname + location.search); door(); };
+if (!SOLO) $("public").onclick = e => { e.preventDefault(); history.replaceState(null, "", location.pathname + location.search); door(); };
 door(); addEventListener("hashchange", () => room ? location.reload() : door());
-try { $("name").value = localStorage.getItem("name") ?? ""; } catch {}
-$("private").onclick = e => { e.preventDefault(); location.hash = "room=" + [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(36).padStart(2, "0")).join(""); };
+if (!SOLO) try { $("name").value = localStorage.getItem("name") ?? ""; } catch {}
+if (!SOLO) $("private").onclick = e => { e.preventDefault(); location.hash = "room=" + [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(36).padStart(2, "0")).join(""); };
 
 function add(id, name) {
   const p = { id, counts: none(), total: 0 }, tile = p.tile = make("section", id === "me" ? "tile me" : "tile", $("grid"));
@@ -31,14 +32,14 @@ function add(id, name) {
   const total = make("div", "total", words); p.totalEl = make("b", "", total); p.rank = make("small", "", total);
   const parts = make("div", "parts", words);
   p.parts = EXERCISES.map(x => { const s = make("span", "", parts), b = make("b", "", s); s.append(" " + LABELS[x]); return { s, b }; }); p.speed = make("span", "speed", parts);
-  people.set(id, p); if (CHALLENGE) p.parts.forEach(({ s }, i) => s.classList.toggle("asked", EXERCISES[i] === asked(Date.now()))); update(p, { name, counts: p.counts, now: null, maybe: null, fps: 0 }); layout(); return p;
+  people.set(id, p); if (ASKS && begun()) p.parts.forEach(({ s }, i) => s.classList.toggle("asked", EXERCISES[i] === asked(clock()))); update(p, { name, counts: p.counts, now: null, maybe: null, fps: 0 }); layout(); return p;
 }
 function drop(id) { people.get(id)?.tile.remove(); people.delete(id); layout(); ranks(); }
 
 function update(p, s) {
   const total = sum(s.counts);
   if (total > p.total) { p.totalEl.classList.remove("hit"); void p.totalEl.offsetWidth; p.totalEl.classList.add("hit"); }
-  p.total = total; p.counts = s.counts; p.nameEl.textContent = p.id === "me" ? s.name + " (you)" : s.name; p.totalEl.textContent = total;
+  p.total = total; p.counts = s.counts; p.nameEl.textContent = SOLO ? "" : p.id === "me" ? s.name + " (you)" : s.name; p.totalEl.textContent = total;
   p.doing.textContent = s.note || (s.now ? LABELS[s.now] : s.maybe ? LABELS[s.maybe] + "? Finish the rep" : ""); p.doing.className = "doing" + (s.now ? " on" : s.maybe ? " half" : "");
   p.parts.forEach(({ s: el, b }, i) => { b.textContent = s.counts[i]; el.classList.toggle("on", s.now === EXERCISES[i]); });
   p.speed.textContent = s.fps ? `${Math.round(s.fps)} pictures/s` : ""; ranks();
@@ -51,6 +52,38 @@ function ranks() {
   }
 }
 
+// Both interval rooms last 40 minutes for each person, counted from when the tracker is ready. A reload in the challenge does not start a new 40 minutes.
+const SESSION = 40 * 60_000, BEGAN = "began-" + MODE, CALL = 5000; let started = 0, over = false, saidNow = -1, saidNext = -1;
+const startSession = () => { started = Date.now(); try { sessionStorage.setItem(BEGAN, started); } catch {} tick(); };
+function oldSession() {                                              // carry on after a reload, or begin with empty counts
+  let t = 0; try { t = SOLO ? 0 : +sessionStorage.getItem(BEGAN) || 0; } catch {}
+  if (t && t <= Date.now() && Date.now() - t < SESSION) started = t; else { points = none(); mine.counts = none(); keep(points); }
+}
+const forget = () => { keep(none()); try { sessionStorage.removeItem(BEGAN); } catch {} };
+
+// The voice: recorded words in voice/, played one after the other.
+let sound, free = 0; const clips = new Map();
+const clip = n => { if (!clips.has(n)) clips.set(n, fetch(`voice/${n}.mp3`).then(r => r.arrayBuffer()).then(b => sound.decodeAudioData(b))); return clips.get(n); };
+let queue = Promise.resolve();
+function say(...names) {
+  (window.spoken ??= []).push(...names); const parts = Promise.all(names.map(clip));
+  queue = queue.then(async () => { for (const buffer of await parts) { const s = sound.createBufferSource(); s.buffer = buffer; s.connect(sound.destination); free = Math.max(free, sound.currentTime); s.start(free); free += buffer.duration + .08; } }).catch(e => console.warn("voice", e));
+}
+function voice() { sound = new AudioContext(); sound.resume(); EXERCISES.forEach((_, i) => { for (const n of ["now-", "next-"]) clip(n + i).catch(() => {}); }); }
+const number = n => n < 100 ? ["n-" + n] : n < 4100 ? ["h-" + Math.floor(n / 100), ...(n % 100 ? ["n-" + n % 100] : [])] : [];
+
+async function finish() {
+  if (over) return; over = true; const counts = [...mine.counts], total = sum(counts); forget();
+  worker?.terminate(); camera.getTracks().forEach(t => t.stop());
+  for (const [i, x] of EXERCISES.entries()) { const li = make("li", "", $("sums")); make("b", "", li).textContent = counts[i]; li.append(" " + (counts[i] === 1 ? x : LABELS[x])); }
+  $("all").textContent = `${total} ${total === 1 ? "action" : "actions"} in total`; $("room").hidden = true; $("over").hidden = false; $("again").focus();
+  say("done", ...counts.flatMap((n, i) => ["now-" + i, ...number(n)])); await room?.leave(); room = null;
+}
+if (ASKS) $("again").onclick = () => location.reload();
+
+// Solo: the same as the challenge below, but the clock starts with the session, in a random round.
+const first = (1 + Math.floor(Math.random() * 1e6)) * SLOT * EXERCISES.length;
+const begun = () => !SOLO || started > 0, clock = () => SOLO ? first + Date.now() - started : Date.now();
 // The challenge: which movement is asked for follows from the clock, so everyone in the room gets the same one without a server.
 function order(round) {
   let seed = round * 2654435761 >>> 0; const o = [...EXERCISES], random = () => { seed = seed + 0x6D2B79F5 >>> 0; let x = Math.imul(seed ^ seed >>> 15, 1 | seed); x ^= x + Math.imul(x ^ x >>> 7, 61 | x); return ((x ^ x >>> 14) >>> 0) / 2 ** 32; };
@@ -62,10 +95,16 @@ function asked(ms) {
   return o[slot % n];
 }
 function tick() {
-  const t = Date.now(), now = asked(t), left = SLOT - t % SLOT; if ($("asked").textContent !== LABELS[now]) { $("asked").textContent = LABELS[now]; for (const p of people.values()) p.parts.forEach(({ s }, i) => s.classList.toggle("asked", EXERCISES[i] === now)); }
-  $("next").textContent = "Next: " + LABELS[asked(t + SLOT)]; $("left").textContent = Math.ceil(left / 1000); $("bar").style.transform = `scaleX(${left / SLOT})`;
+  if (over) return;
+  if (!begun()) { $("asked").textContent = "Get ready"; return; }
+  const t = clock(), now = asked(t), total = started ? started + SESSION - Date.now() : SESSION, left = Math.min(SLOT - t % SLOT, Math.max(0, total)), slot = Math.floor(t / SLOT), last = total <= SLOT - t % SLOT;
+  if (total <= 0) return finish();
+  if (started && saidNow !== slot) { saidNow = slot; say("now-" + EXERCISES.indexOf(now)); }
+  if (started && !last && left <= CALL && saidNext !== slot) { saidNext = slot; say("next-" + EXERCISES.indexOf(asked(t + SLOT))); }
+  if ($("asked").textContent !== LABELS[now]) { $("asked").textContent = LABELS[now]; for (const p of people.values()) p.parts.forEach(({ s }, i) => s.classList.toggle("asked", EXERCISES[i] === now)); }
+  $("next").textContent = (last ? "Last one" : "Next: " + LABELS[asked(t + SLOT)]) + (started ? `. ${Math.floor(Math.ceil(total / 1000) / 60)}:${String(Math.ceil(total / 1000) % 60).padStart(2, "0")} left in total` : ""); $("left").textContent = Math.ceil(left / 1000); $("bar").style.transform = `scaleX(${left / SLOT})`;
 }
-if (CHALLENGE) { tick(); setInterval(tick, 100); }
+if (ASKS) { tick(); setInterval(tick, 100); }
 // everybody gets the same size: the column count that gives the largest 16:9 tiles
 function layout() {
   const g = $("grid"), n = people.size || 1, W = g.clientWidth, H = g.clientHeight, gap = 4; let best = { w: 0 };
@@ -75,6 +114,7 @@ function layout() {
 }
 new ResizeObserver(layout).observe($("grid"));
 function status(text) {
+  if (SOLO) { $("status").textContent = text ?? "Solo room: only you. Your video stays on this computer."; return; }
   const others = people.size - 1; $("status").textContent = text ?? (others > 0 ? `${people.size} people in the ${secret() ? "private" : "open"} room` : `Only you in the ${secret() ? "private" : "open"} room. Others appear here when they join.`);
 }
 
@@ -112,8 +152,9 @@ function track() {
     if (d.busy) { mine.note = d.busy; return update(people.get("me"), mine); }
     if (d.error) return failed(d.error);
     if (d.ended) { mine.note = "The camera stopped"; return update(people.get("me"), mine); }
-    const t = Date.now(); if (CHALLENGE) points = points.map((n, i) => n + ([asked(t), asked(t - 1500)].includes(EXERCISES[i]) ? d.counts[i] - raw[i] : 0));      // a rep that ends just after the switch still counts
-    raw = d.counts; Object.assign(mine, { counts: CHALLENGE ? points : raw.map((n, i) => n - zero[i]), now: d.now, maybe: d.maybe, fps: d.fps, model: d.model, chip: d.chip, note: d.now || d.maybe ? "" : !d.joints ? "Nobody in view" : !d.whole ? "Whole body not in view" : "" });
+    if (over) return; if (ASKS) { if (!started) startSession(); else tick(); if (over) return; }
+    const t = clock(); if (ASKS) points = points.map((n, i) => n + ([asked(t), asked(t - 1500)].includes(EXERCISES[i]) ? d.counts[i] - raw[i] : 0));      // a rep that ends just after the switch still counts
+    raw = d.counts; Object.assign(mine, { counts: ASKS ? points : raw.map((n, i) => n - zero[i]), now: d.now, maybe: d.maybe, fps: d.fps, model: d.model, chip: d.chip, note: d.now || d.maybe ? "" : !d.joints ? "Nobody in view" : !d.whole ? "Whole body not in view" : "" });
     window.me = mine; const p = people.get("me"); if (performance.now() - waiting > 90 || sum(mine.counts) !== p.total) { if (sum(mine.counts) !== p.total) keep(mine.counts); waiting = performance.now(); update(p, mine); }
     skeleton(d.joints, d); share();
   };
@@ -135,17 +176,19 @@ function connect() {
 }
 
 $("join").onsubmit = async e => {
-  e.preventDefault(); const say = t => { $("problem").textContent = t; };
-  mine.name = $("name").value.trim().slice(0, 20); if (!mine.name) return say("Write a name first.");
-  if (!("MediaStreamTrackProcessor" in window) || !navigator.mediaDevices) return say("This needs Chrome, Edge or another Chromium browser on a PC.");
-  $("go").disabled = true; say("");
+  e.preventDefault(); const tell = t => { $("problem").textContent = t; };
+  mine.name = SOLO ? "You" : $("name").value.trim().slice(0, 20); if (!mine.name) return tell("Write a name first.");
+  if (!("MediaStreamTrackProcessor" in window) || !navigator.mediaDevices) return tell("This needs Chrome, Edge or another Chromium browser on a PC.");
+  $("go").disabled = true; tell("");
+  if (ASKS) voice();
   try { camera = await navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 30 } } }); }
-  catch (x) { $("go").disabled = false; return say({ NotAllowedError: "The camera is blocked. Allow it with the camera icon in the address bar, then try again.", NotFoundError: "No camera was found. Plug one in and try again.", NotReadableError: "Another program is using the camera. Close it and try again." }[x.name] ?? "The camera did not start: " + x.message); }
-  try { localStorage.setItem("name", mine.name); } catch {}
+  catch (x) { $("go").disabled = false; return tell({ NotAllowedError: "The camera is blocked. Allow it with the camera icon in the address bar, then try again.", NotFoundError: "No camera was found. Plug one in and try again.", NotReadableError: "Another program is using the camera. Close it and try again." }[x.name] ?? "The camera did not start: " + x.message); }
+  if (!SOLO) try { localStorage.setItem("name", mine.name); } catch {}
+  if (ASKS) oldSession();
   $("door").hidden = true; $("room").hidden = false; const p = add("me", mine.name); update(p, mine); p.video.srcObject = camera; p.video.play().catch(() => {});
-  track(); connect(); navigator.wakeLock?.request("screen").catch(() => {});
+  track(); if (!SOLO) connect(); navigator.wakeLock?.request("screen").catch(() => {});
 };
 $("zero").onclick = () => { zero = [...raw]; points = none(); mine.counts = none(); keep(mine.counts); update(people.get("me"), mine); share(true); };
-$("leave").onclick = async () => { keep(none()); camera.getTracks().forEach(t => t.stop()); worker?.terminate(); await Promise.race([room?.leave(), new Promise(r => setTimeout(r, 800))]); location.reload(); };
-$("invite").onclick = async () => { try { await navigator.clipboard.writeText(location.href); $("invite").textContent = "Link copied"; } catch { $("invite").textContent = "Copy the address bar"; } setTimeout(() => { $("invite").textContent = "Copy invite link"; }, 2000); };
+$("leave").onclick = async () => { over = true; forget(); camera.getTracks().forEach(t => t.stop()); worker?.terminate(); await Promise.race([room?.leave(), new Promise(r => setTimeout(r, 800))]); location.reload(); };
+if (!SOLO) $("invite").onclick = async () => { try { await navigator.clipboard.writeText(location.href); $("invite").textContent = "Link copied"; } catch { $("invite").textContent = "Copy the address bar"; } setTimeout(() => { $("invite").textContent = "Copy invite link"; }, 2000); };
 addEventListener("pagehide", () => { room?.leave(); });

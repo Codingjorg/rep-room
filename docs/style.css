@@ -8,19 +8,27 @@ button:hover { border-color: var(--dust); }
 :focus-visible { outline: 3px solid var(--nearly); outline-offset: 2px; }
 a { color: var(--chalk); }
 
-#door { max-width: 34rem; margin: 0 auto; padding: 12vh 1.5rem 3rem; }
+#door, #over { max-width: 34rem; margin: 0 auto; padding: 12vh 1.5rem 3rem; }
 h1 { font-size: clamp(3rem, 9vw, 5rem); line-height: .95; font-weight: 800; letter-spacing: -.035em; }
 .lead { margin: 1.2rem 0 2rem; font-size: 1.15rem; }
 form { display: grid; gap: .6rem; }
 label { font-weight: 600; }
 #go { background: var(--go); border-color: var(--go); color: #160602; font-weight: 700; padding: .8rem; }
 #go:disabled { opacity: .6; cursor: wait; }
+.button { display: block; text-align: center; text-decoration: none; font-weight: 700; border-radius: 6px; border: 1px solid var(--dust); background: var(--mat); padding: .8rem; }
+.button:hover { border-color: var(--chalk); }
+.button small { display: block; font-weight: 400; color: var(--dust); }
 #problem { color: var(--nearly); min-height: 1.5rem; }
 .facts { padding: 1rem 0 0 1.1rem; color: var(--dust); border-top: 1px solid var(--line); display: grid; gap: .35rem; }
 .rooms { margin-top: 1.5rem; display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; }
 
+#sums { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem 2rem; font-size: 1.25rem; }
+#sums b { display: block; font-size: 3.5rem; line-height: 1; font-variant-numeric: tabular-nums; }
+#all { margin: 1.5rem 0; padding-top: 1rem; border-top: 1px solid var(--line); font-weight: 700; font-size: 1.25rem; }
+#again { background: var(--go); border-color: var(--go); color: #160602; font-weight: 700; padding: .8rem 1.4rem; }
+
 #room { height: 100vh; display: grid; grid-template-rows: 1fr auto; }
-[data-mode=challenge] #room { grid-template-rows: auto 1fr auto; }
+[data-mode] #room { grid-template-rows: auto 1fr auto; }
 #ask { position: relative; display: flex; align-items: baseline; gap: 1.2rem; padding: .3rem 1rem .6rem; background: var(--mat); font-variant-numeric: tabular-nums; }
 #asked { font-size: clamp(2rem, 8vh, 5rem); line-height: 1.05; letter-spacing: -.03em; color: var(--nearly); }
 #next { color: var(--dust); font-size: clamp(1rem, 3vh, 1.8rem); }

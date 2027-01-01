@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en" data-mode="solo">
+<meta charset="utf-8">
+<base href="../">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; media-src 'self' blob: mediastream:; img-src 'self' data:; worker-src 'self'; base-uri 'self'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Solo Interval Room</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 11v10M8 8v16M24 8v16M28 11v10M8 16h16' stroke='%23e8502a' stroke-width='3.5' stroke-linecap='round'/></svg>">
+<link rel="stylesheet" href="style.css">
+<main id="door">
+  <h1>Solo Interval Room</h1>
+  <p class="lead">Just you. The room asks for one movement, and a new one every 35 seconds: squats, kicks, punches, hooks, uppercuts or backwards rolls. Only the movement it asks for counts. A voice tells you what comes next. After 40 minutes you get your total for each movement.</p>
+  <form id="join">
+    <button id="go">Turn on camera and start</button>
+    <p id="problem" role="alert"></p>
+  </form>
+  <ul class="facts">
+    <li>Nobody else can join. Your video stays on this computer and nothing is recorded.</li>
+    <li>Your movements are tracked on your own computer. Stand so your whole body is in view.</li>
+    <li>Do backwards rolls only on a soft mat with free space around you.</li>
+  </ul>
+  <p class="rooms"><a href="./">Work out with others</a> <a href="challenge/">Play the 20-second challenge</a></p>
+</main>
+<div id="room" hidden>
+  <header id="ask"><strong id="asked" aria-live="polite"></strong><span id="next"></span><b id="left"></b><i id="bar"></i></header>
+  <div id="grid"></div>
+  <footer>
+    <span id="status" role="status"></span>
+    <span class="tools"><button id="zero">Reset my count</button><button id="leave">Leave</button></span>
+  </footer>
+</div>
+<main id="over" hidden>
+  <h1>40 minutes done</h1>
+  <p class="lead">This is what you did:</p>
+  <ul id="sums"></ul>
+  <p id="all"></p>
+  <button id="again">Start again</button>
+</main>
+<script type="module" src="app.js"></script>
+</html>
